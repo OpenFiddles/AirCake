@@ -39,7 +39,7 @@ jobs:
 
       - name: Install musl cross toolchain
         run: |
-          curl -fsSL "https://musl.cc/${{ matrix.toolchain }}-cross.tgz" -o /tmp/musl-cross.tgz
+          curl -fsSL "https://github.com/musl-cc/musl.cc/releases/download/v0.0.1/${{ matrix.toolchain }}-cross.tgz" -o /tmp/musl-cross.tgz
           tar -xzf /tmp/musl-cross.tgz -C /tmp
           echo "/tmp/${{ matrix.toolchain }}-cross/bin" >> "$GITHUB_PATH"
 
