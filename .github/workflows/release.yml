@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build and publish
+        required: true
 
 permissions:
   contents: write
@@ -26,6 +31,8 @@ jobs:
             ar: aarch64-linux-musl-ar
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Add Rust target
         run: rustup target add ${{ matrix.target }}
@@ -74,8 +81,9 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/* \
+          gh release create "$TAG" dist/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "AirCake ${GITHUB_REF_NAME}" \
+            --title "AirCake $TAG" \
             --generate-notes
