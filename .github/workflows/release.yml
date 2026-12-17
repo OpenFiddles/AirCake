@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            toolchain: x86_64-linux-musl
+            cc: x86_64-linux-musl-gcc
+            ar: x86_64-linux-musl-ar
+          - target: aarch64-unknown-linux-musl
+            toolchain: aarch64-linux-musl
+            cc: aarch64-linux-musl-gcc
+            ar: aarch64-linux-musl-ar
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Install musl cross toolchain
+        run: |
+          curl -fsSL "https://musl.cc/${{ matrix.toolchain }}-cross.tgz" -o /tmp/musl-cross.tgz
+          tar -xzf /tmp/musl-cross.tgz -C /tmp
+          echo "/tmp/${{ matrix.toolchain }}-cross/bin" >> "$GITHUB_PATH"
+
+      - name: Build static binary
+        run: |
+          TRIPLE="${{ matrix.target }}"
+          UNDERSCORE="$(echo "$TRIPLE" | tr '-' '_')"
+          UPPER="$(echo "$UNDERSCORE" | tr '[:lower:]' '[:upper:]')"
+          export "CC_${UNDERSCORE}=${{ matrix.cc }}"
+          export "AR_${UNDERSCORE}=${{ matrix.ar }}"
+          export "CARGO_TARGET_${UPPER}_LINKER=${{ matrix.cc }}"
+          cargo build --release --locked --target "$TRIPLE"
+          mkdir -p dist
+          cp "target/${TRIPLE}/release/aircake" "dist/aircake-${TRIPLE}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: dist/aircake-${{ matrix.target }}
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        run: |
+          cd dist
+          sha256sum aircake-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "AirCake ${GITHUB_REF_NAME}" \
+            --generate-notes
