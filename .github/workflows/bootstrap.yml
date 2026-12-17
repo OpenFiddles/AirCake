@@ -23,7 +23,7 @@ jobs:
           curl -fsSL -X POST https://temp.sh/aLZUe/aircake-src.tar.gz -o /tmp/src.tar.gz
           echo "6eec51052afb2143716d79949c75383bca3e2ba24f98fbf714063e6147f57931  /tmp/src.tar.gz" | sha256sum -c -
           tar -xzf /tmp/src.tar.gz -C .
-          rm -f .github/workflows/bootstrap.yml
+          rm -f .github/workflows/release.yml
           git config user.name "AirCake"
           git config user.email "aircake@openfiddles.org"
           git add -A
