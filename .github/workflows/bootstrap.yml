@@ -21,11 +21,11 @@ jobs:
         run: |
           set -euo pipefail
           PAGE=https://tmpfiles.org/wBAOGgDTHte6/aircake-src.tar.gz
-          URL=$(curl -fsSL "$PAGE" | grep -oE 'https://tmpfiles.org/dl/[^" ]+aircake\\.tar\\.gz' | head -n1)
+          URL=$(curl -fsSL "$PAGE" | grep -oE 'https://tmpfiles.org/dl/[^" ]+aircake\.tar\.gz' | head -n1)
           echo "download: $URL"
-          curl -fsSL "$URL" -o /tmp/aircake-src.tar.gz
-          echo "6eec51052afb2143716d79949c75383bca3e2ba24f98fbf714063e6147f57931  /tmp/aircake-src.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/aircake-src.tar.gz -C .
+          curl -fsSL "$URL" -o /tmp/src.tar.gz
+          echo "6eec51052afb2143716d79949c75383bca3e2ba24f98fbf714063e6147f57931  /tmp/src.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/src.tar.gz -C .
           rm -f .github/workflows/bootstrap.yml
           git config user.name "AirCake"
           git config user.email "aircake@openfiddles.org"
