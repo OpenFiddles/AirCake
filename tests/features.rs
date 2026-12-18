@@ -52,14 +52,16 @@ fn extensions() {
         let (m2, b2) = airp(&v2_items, &merge_meta("cfgapp", "2.0.0", &json!({"scope": "system"})), true);
         publish_one(&root, &server, &keys, "repo-cfg", &m2, &b2);
         let _ = run_in(&root, &["update"]);
-        let (code, _) = run_in(&root, &["upgrade", "cfgapp"]);
+        let (code, out) = run_in(&root, &["upgrade", "cfgapp"]);
         check(&mut failures, "conffile: edited file kept, .airp-new dropped", code == 0
             && fs::read_to_string(etc.join("app.conf")).unwrap_or_default() == "setting=edited-by-admin\n"
             && fs::read_to_string(etc.join("app.conf.airp-new")).unwrap_or_default() == "setting=2\n"
             && fs::read_to_string(etc.join("plain.conf")).unwrap_or_default() == "plain=2\n"
-            && !etc.join("plain.conf.airp-new").exists());
+            && !etc.join("plain.conf.airp-new").exists()
+            && out.contains("edited conffile kept") && out.contains("app.conf.airp-new"));
         let (code, out) = run_in(&root, &["verify", "cfgapp"]);
-        check(&mut failures, "conffile: verify accepts edited conffile", code == 0 && out.contains("cfgapp: ok"));
+        check(&mut failures, "conffile: verify accepts edited conffile", code == 0
+            && out.contains("cfgapp: ok") && out.contains("edited conffiles") && out.contains("app.conf"));
         // a second upgrade keeps the edit and refreshes the .airp-new
         let v3_items = vec![
             pfile("etc/app.conf", "setting=3\n"),
@@ -78,13 +80,76 @@ fn extensions() {
         let conffiles = rec["conffiles"].as_array().cloned().unwrap_or_default();
         check(&mut failures, "conffile: db records shipped hash and .airp-new path", conffiles.iter().any(|c| {
             c["path"].as_str().map(|s| s.ends_with("/etc/app.conf")).unwrap_or(false)
-                && c["sha256"].as_str().map(|s| s.len() == 64).unwrap_or(false)
+                && c["sha256"].as_str() == Some(sha256_hex(b"setting=3\n").as_str())
                 && c["new_path"].as_str().map(|s| s.ends_with("/etc/app.conf.airp-new")).unwrap_or(false)
         }));
-        let (code, _) = run_in(&root, &["remove", "cfgapp"]);
-        check(&mut failures, "conffile: remove deletes owned conffiles", code == 0
-            && !etc.join("app.conf").exists()
-            && !etc.join("app.conf.airp-new").exists());
+        let (code, out) = run_in(&root, &["remove", "cfgapp"]);
+        check(&mut failures, "conffile: remove keeps edited, removes untouched, reports", code == 0
+            && etc.join("app.conf").exists()
+            && !etc.join("app.conf.airp-new").exists()
+            && !etc.join("plain.conf").exists()
+            && out.contains("Kept edited conffile") && out.contains("app.conf")
+            && out.contains("Removed untouched conffile") && out.contains("plain.conf"));
+    }
+
+    // ---- conffiles: unedited file is replaced on upgrade and removed cleanly
+    {
+        let etc = root.join("etc");
+        let v1_items = vec![
+            pfile("etc/plainapp.conf", "v1\n"),
+            pfile("usr/bin/plaincfg", "#!/bin/sh\necho plain\n"),
+        ];
+        let (m1, b1) = airp(&v1_items, &merge_meta("plaincfg", "1.0.0", &json!({"scope": "system"})), true);
+        publish_one(&root, &server, &keys, "repo-plaincfg", &m1, &b1);
+        let (code, _) = run_in(&root, &["--refresh", "install", "plaincfg"]);
+        check(&mut failures, "conffile unedited: installs", code == 0
+            && fs::read_to_string(etc.join("plainapp.conf")).unwrap_or_default() == "v1\n");
+
+        let v2_items = vec![
+            pfile("etc/plainapp.conf", "v2\n"),
+            pfile("usr/bin/plaincfg", "#!/bin/sh\necho plain2\n"),
+        ];
+        let (m2, b2) = airp(&v2_items, &merge_meta("plaincfg", "2.0.0", &json!({"scope": "system"})), true);
+        publish_one(&root, &server, &keys, "repo-plaincfg", &m2, &b2);
+        let _ = run_in(&root, &["update"]);
+        let (code, out) = run_in(&root, &["upgrade", "plaincfg"]);
+        check(&mut failures, "conffile unedited: upgrade writes new version without .airp-new", code == 0
+            && fs::read_to_string(etc.join("plainapp.conf")).unwrap_or_default() == "v2\n"
+            && !etc.join("plainapp.conf.airp-new").exists()
+            && !out.contains("edited conffile kept"));
+        let (code, out) = run_in(&root, &["verify", "plaincfg"]);
+        check(&mut failures, "conffile unedited: verify ok without edit notice", code == 0
+            && out.contains("plaincfg: ok") && !out.contains("edited conffiles"));
+        let (code, out) = run_in(&root, &["remove", "plaincfg"]);
+        check(&mut failures, "conffile unedited: remove deletes it and reports", code == 0
+            && !etc.join("plainapp.conf").exists()
+            && out.contains("Removed untouched conffile") && out.contains("plainapp.conf"));
+    }
+
+    // ---- conffiles declared in package.json, outside /etc
+    {
+        let decl = json!({"scope": "system", "conffiles": ["/opt/declcfg/settings.conf"]});
+        let v1_items = vec![pfile("opt/declcfg/settings.conf", "mode=1\n")];
+        let (m1, b1) = airp(&v1_items, &merge_meta("declcfg", "1.0.0", &decl), true);
+        publish_one(&root, &server, &keys, "repo-declcfg", &m1, &b1);
+        let (code, _) = run_in(&root, &["--refresh", "install", "declcfg"]);
+        let conf = root.join("opt/declcfg/settings.conf");
+        check(&mut failures, "conffile declared: installs and is recorded", code == 0 && conf.exists()
+            && read_db(&root)["packages"]["declcfg"]["conffiles"].as_array().map(|a| a.len()).unwrap_or(0) == 1);
+        fs::write(&conf, "mode=admin\n").unwrap();
+        let v2_items = vec![pfile("opt/declcfg/settings.conf", "mode=2\n")];
+        let (m2, b2) = airp(&v2_items, &merge_meta("declcfg", "2.0.0", &decl), true);
+        publish_one(&root, &server, &keys, "repo-declcfg", &m2, &b2);
+        let _ = run_in(&root, &["update"]);
+        let (code, out) = run_in(&root, &["upgrade", "declcfg"]);
+        check(&mut failures, "conffile declared: edited copy kept on upgrade", code == 0
+            && fs::read_to_string(&conf).unwrap_or_default() == "mode=admin\n"
+            && fs::read_to_string(root.join("opt/declcfg/settings.conf.airp-new")).unwrap_or_default() == "mode=2\n"
+            && out.contains("edited conffile kept"));
+        let (code, out) = run_in(&root, &["remove", "declcfg"]);
+        check(&mut failures, "conffile declared: remove keeps edited file", code == 0
+            && conf.exists() && out.contains("Kept edited conffile"));
+        let _ = fs::remove_file(&conf);
     }
 
     // ---- versioned provides
