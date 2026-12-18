@@ -66,11 +66,13 @@ source can pin its own trusted public key.
 
 ## Features beyond Python parity
 
-- **Conffiles.** Files shipped under `etc/` are tracked with their shipped
-  SHA-256. On upgrade an edited file is kept and the new version is dropped
-  beside it as `<file>.airp-new`; an unedited file is replaced. `verify`
-  accepts admin edits to conffiles, and `remove` removes owned conffiles and
-  their `.airp-new` files.
+- **Conffiles.** Files shipped under `etc/` and paths listed in `package.json`
+  `conffiles` are tracked with their shipped SHA-256. On upgrade an edited
+  file is kept and the new version is dropped beside it as `<file>.airp-new`
+  (AirCake says so in the output); an unedited file is replaced. `verify`
+  accepts and reports admin edits to conffiles without failing. `remove`
+  removes untouched conffiles and their `.airp-new` files, keeps edited
+  conffiles, and prints a clear message for each.
 - **Versioned provides.** `provides` accepts `name=version` entries (for
   example `so:libfoo.so.1=1.2.3`) as well as plain names. The resolver matches
   versioned `requires` against the provided version.
